@@ -29,6 +29,9 @@ type Check struct {
 	EscalationPolicyUID *string           `json:"escalationPolicyUid"`
 	Status              string            `json:"status"`
 
+	Template       *TemplateInfo       `json:"template"`
+	TemplateSource *TemplateSourceInfo `json:"templateSource"`
+
 	Inverted                bool            `json:"inverted"`
 	DegradedEnabled         bool            `json:"degradedEnabled"`
 	DegradedFailures        int64           `json:"degradedFailures"`
