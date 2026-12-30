@@ -32,13 +32,16 @@ type Check struct {
 	Template       *TemplateInfo       `json:"template"`
 	TemplateSource *TemplateSourceInfo `json:"templateSource"`
 
+	AgentUID                *string         `json:"agentUid"`
 	Inverted                bool            `json:"inverted"`
+	QuietIncidents          bool            `json:"quietIncidents"`
 	DegradedEnabled         bool            `json:"degradedEnabled"`
 	DegradedFailures        int64           `json:"degradedFailures"`
 	DegradedFailuresWindow  int64           `json:"degradedFailuresWindow"`
 	DegradedSlow            int64           `json:"degradedSlow"`
 	DegradedSlowWindow      int64           `json:"degradedSlowWindow"`
 	SlowThresholdMs         int64           `json:"slowThresholdMs"`
+	SlowAuto                bool            `json:"slowAuto"`
 	FailQuorum              json.RawMessage `json:"failQuorum"`
 	FlapBackoffFactor       int64           `json:"flapBackoffFactor"`
 	FlappingWindowSeconds   int64           `json:"flappingWindowSeconds"`

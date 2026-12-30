@@ -81,7 +81,7 @@ skipped:
   operations: [addMemberContact, completeAccessReview, findTelegramChats, getAccessReview, getSloBurndown,
     getSloHistory, getSloStatus, listMemberCoverage, orgEventFeed, previewOncallSchedule, resolveA2AAgentCard,
     resolveTemplate, rotateChannelSecret, sendMemberPagingNudge, syncIntegrationIdentities, testChannel, testReportSchedule,
-    verifyStatusPageCustomDomain]
+    verifyStatusPageCustomDomain, endMaintenanceWindow]
 - reason: 'Imperative fleet-wide actions of a check template, not declarative configuration: propagateTemplate
     does a three-way merge across every linked check, listTemplateLinkedChecks is a runtime up-to-date/behind
     view, downloadTemplateDocument is an export artifact (the solidping_shared_check_template data source returns
@@ -113,11 +113,16 @@ skipped:
     revokeSigningKey, rotateSigningKey, sendTestEmail, syncEmailInbox, testEmailInbox, updateAdminUser]
 - reason: Agent binaries, downloaded by the agent itself.
   operations: [downloadAgentRelease]
+- reason: 'Internal: connections of the check workers through an agent, authenticated by a ticket they sign.'
+  operations: [relayThroughAgent]
+- reason: 'Moves the checks of a reinstalled agent to another one: a one-off action (`agent_uid` of solidping_check
+    is the declarative form).'
+  operations: [moveAgentChecks]
 - reason: 'Sign-in, sessions and the account of a person: not configuration.'
   operations: [acceptInvite, beginPasskeyRegistration, beginPasskeyStepUp, cancelAppSignIn, changePassword,
     confirm2FA, confirmAppSignIn, confirmRegistration, deleteMe, exchangeHandoffCode, exportMe, finishPasskeyStepUp, getAppSignIn,
     getDeviceConsent, getInvite, listAllTokens, listAuthProviders, login, logout, pollDeviceToken, refreshToken,
-    register, requestPasswordReset, resetPassword, respondToDeviceConsent, setup2FA, startDeviceAuthorization,
+    register, requestPasswordReset, resendConfirmation, resetPassword, respondToDeviceConsent, setup2FA, startDeviceAuthorization,
     switchOrg, telegramCallback, telegramLogin, updateMe]
 - reason: Public read-only views and runtime data, not configuration.
   operations: [getBadge]
@@ -197,6 +202,7 @@ fields:
       regionSpread: Placement of the scratch check, not template state.
       checkGroupUid: Group of the scratch check, not template state (templates are never monitored).
       escalationPolicyUid: Escalation of the scratch check, not template state (templates never fire).
+      agentUid: Placement of the scratch check, not template state.
       labels: Reserved template labels are written by the server; the template carries no others.
       flappingWindowSeconds: Incident behaviour of the scratch check; a template never runs, so it has none.
       degradedFailures: Incident behaviour of the scratch check; a template never runs, so it has none.
@@ -204,6 +210,8 @@ fields:
       degradedSlow: Incident behaviour of the scratch check; a template never runs, so it has none.
       degradedSlowWindow: Incident behaviour of the scratch check; a template never runs, so it has none.
       slowThresholdMs: Incident behaviour of the scratch check; a template never runs, so it has none.
+      slowAuto: Incident behaviour of the scratch check; a template never runs, so it has none.
+      quietIncidents: Incident behaviour, set on the checks made from the template (`quiet_incidents` of solidping_check).
       inverted: Incident behaviour, set on the checks made from the template (`inverted` of solidping_check).
       degradedEnabled: Incident behaviour of the scratch check; a template never runs, so it has none.
       flapBackoffFactor: Incident behaviour of the scratch check; a template never runs, so it has none.

@@ -27,13 +27,16 @@ import (
 var failQuorumRegexp = regexp.MustCompile(`^(default|all|majority|[1-9][0-9]?|100)$`)
 
 type checkBehaviourModel struct {
+	AgentUID                types.String `tfsdk:"agent_uid"`
 	Inverted                types.Bool   `tfsdk:"inverted"`
+	QuietIncidents          types.Bool   `tfsdk:"quiet_incidents"`
 	DegradedEnabled         types.Bool   `tfsdk:"degraded_enabled"`
 	DegradedFailures        types.Int64  `tfsdk:"degraded_failures"`
 	DegradedFailuresWindow  types.Int64  `tfsdk:"degraded_failures_window"`
 	DegradedSlow            types.Int64  `tfsdk:"degraded_slow"`
 	DegradedSlowWindow      types.Int64  `tfsdk:"degraded_slow_window"`
 	SlowThresholdMs         types.Int64  `tfsdk:"slow_threshold_ms"`
+	SlowAuto                types.Bool   `tfsdk:"slow_auto"`
 	FailQuorum              types.String `tfsdk:"fail_quorum"`
 	FlapBackoffFactor       types.Int64  `tfsdk:"flap_backoff_factor"`
 	FlappingWindowSeconds   types.Int64  `tfsdk:"flapping_window_seconds"`
@@ -66,6 +69,23 @@ func checkBehaviourAttributes() map[string]schema.Attribute {
 				"0.76 or later.",
 			PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 		},
+		"agent_uid": schema.StringAttribute{
+			Optional: true,
+			MarkdownDescription: "The one agent of a private region the check runs on. It must be an active agent of " +
+				"that region, and the check must have exactly one region. No other agent takes over when it is " +
+				"offline: the check then shows no data. Omitted: any agent of the region. Requires SolidPing 0.80 " +
+				"or later.",
+			Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
+		},
+		"quiet_incidents": schema.BoolAttribute{
+			Optional: true,
+			Computed: true,
+			MarkdownDescription: "Whether the check alerts without a listed incident: a failure and a recovery still " +
+				"notify its channels, but its incidents are left out of the default incident list, never escalate, " +
+				"never send a reminder and are never published on a status page. Applies from the next incident. " +
+				"Defaults to `false`. Requires SolidPing 0.80 or later.",
+			PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+		},
 		"degraded_enabled": schema.BoolAttribute{
 			Optional: true,
 			Computed: true,
@@ -77,10 +97,27 @@ func checkBehaviourAttributes() map[string]schema.Attribute {
 			"last `degraded_failures_window` probes failed. `0` turns the rule off. At most `degraded_failures_window`.", 0),
 		"degraded_failures_window": serverDefaultedInt("Window of the failure rule, in probes.", 0),
 		"degraded_slow": serverDefaultedInt("Degraded detection, slow rule: fires when this many of the last "+
-			"`degraded_slow_window` successful probes took longer than `slow_threshold_ms`. `0` turns the rule off.", 0),
+			"`degraded_slow_window` successful probes were slow: longer than `slow_threshold_ms`, or than usual with "+
+			"`slow_auto`. `0` turns the rule off.", 0),
 		"degraded_slow_window": serverDefaultedInt("Window of the slow rule, in probes.", 0),
-		"slow_threshold_ms": serverDefaultedInt("Response time above which a successful probe counts as slow, in "+
-			"milliseconds. `0` turns the slow rule off.", 0),
+		"slow_threshold_ms": schema.Int64Attribute{
+			Optional: true,
+			Computed: true,
+			MarkdownDescription: "Response time above which a successful probe counts as slow, in milliseconds. `0` " +
+				"means no fixed threshold: the slow rule is then off unless `slow_auto` is on. Above `0`, it turns " +
+				"`slow_auto` off. Defaults to the server default.",
+			PlanModifiers: []planmodifier.Int64{slowThresholdPlanModifier{}},
+			Validators:    []validator.Int64{int64validator.AtLeast(0), slowThresholdValidator{}},
+		},
+		"slow_auto": schema.BoolAttribute{
+			Optional: true,
+			Computed: true,
+			MarkdownDescription: "The automatic form of the slow rule: a probe counts as slow when it took much longer " +
+				"than the usual response time of its own region over the last 24 hours. `true` resets " +
+				"`slow_threshold_ms` to `0` and conflicts with a value above `0`. Defaults to the server default: on " +
+				"for a new check, off when `slow_threshold_ms` is set. Requires SolidPing 0.79 or later.",
+			PlanModifiers: []planmodifier.Bool{slowAutoPlanModifier{}},
+		},
 		"fail_quorum": schema.StringAttribute{
 			Optional: true,
 			Computed: true,
@@ -135,13 +172,16 @@ func checkBehaviourAttributes() map[string]schema.Attribute {
 // server-defaulted ones are sent when the configuration sets them; the optional ones are cleared
 // on update when the configuration drops them.
 func putBehaviour(ctx context.Context, body client.Payload, config, state *checkBehaviourModel, diags *diag.Diagnostics) {
+	putString(body, "agentUid", config.AgentUID)
 	putBool(body, "inverted", config.Inverted)
+	putBool(body, "quietIncidents", config.QuietIncidents)
 	putBool(body, "degradedEnabled", config.DegradedEnabled)
 	putInt(body, "degradedFailures", config.DegradedFailures)
 	putInt(body, "degradedFailuresWindow", config.DegradedFailuresWindow)
 	putInt(body, "degradedSlow", config.DegradedSlow)
 	putInt(body, "degradedSlowWindow", config.DegradedSlowWindow)
 	putInt(body, "slowThresholdMs", config.SlowThresholdMs)
+	putBool(body, "slowAuto", config.SlowAuto)
 	putInt(body, "flapBackoffFactor", config.FlapBackoffFactor)
 	putInt(body, "flappingWindowSeconds", config.FlappingWindowSeconds)
 	putInt(body, "maxRecoveryMultiplier", config.MaxRecoveryMultiplier)
@@ -171,6 +211,10 @@ func putBehaviour(ctx context.Context, body client.Payload, config, state *check
 
 	// Update: an optional field the configuration no longer sets goes back to its default. An empty
 	// region pool would switch the check to automatic placement, so it is only sent to clear one.
+	if config.AgentUID.IsNull() && !state.AgentUID.IsNull() {
+		body["agentUid"] = nil
+	}
+
 	if config.RegionSpread.IsNull() && !state.RegionSpread.IsNull() {
 		body["regionSpread"] = ""
 	}
@@ -186,13 +230,16 @@ func putBehaviour(ctx context.Context, body client.Payload, config, state *check
 
 // applyBehaviour copies the server answer into the model.
 func (m *checkBehaviourModel) applyBehaviour(ctx context.Context, check *client.Check, diags *diag.Diagnostics) {
+	m.AgentUID = optionalString(deref(check.AgentUID), m.AgentUID)
 	m.Inverted = types.BoolValue(check.Inverted)
+	m.QuietIncidents = types.BoolValue(check.QuietIncidents)
 	m.DegradedEnabled = types.BoolValue(check.DegradedEnabled)
 	m.DegradedFailures = types.Int64Value(check.DegradedFailures)
 	m.DegradedFailuresWindow = types.Int64Value(check.DegradedFailuresWindow)
 	m.DegradedSlow = types.Int64Value(check.DegradedSlow)
 	m.DegradedSlowWindow = types.Int64Value(check.DegradedSlowWindow)
 	m.SlowThresholdMs = types.Int64Value(check.SlowThresholdMs)
+	m.SlowAuto = types.BoolValue(check.SlowAuto)
 	m.FlapBackoffFactor = types.Int64Value(check.FlapBackoffFactor)
 	m.FlappingWindowSeconds = types.Int64Value(check.FlappingWindowSeconds)
 	m.MaxRecoveryMultiplier = types.Int64Value(check.MaxRecoveryMultiplier)
