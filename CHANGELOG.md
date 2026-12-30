@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.4.0](https://github.com/solidping/terraform-provider-solidping/compare/v0.3.0...v0.4.0) (2026-12-30)
+
+
+### Features
+
+* **agent-token:** add the solidping_agent_token resource ([#64](https://github.com/solidping/terraform-provider-solidping/issues/64)) ([5ea13c3](https://github.com/solidping/terraform-provider-solidping/commit/5ea13c3e507bcc8c75b03373fc51d4337a7a1366))
+* **api-token:** add the solidping_api_token resource ([#65](https://github.com/solidping/terraform-provider-solidping/issues/65)) ([6952deb](https://github.com/solidping/terraform-provider-solidping/commit/6952deb391b3262f26e54d536b41d5e46cd01843))
+* **channel:** manage the audit stream settings ([#60](https://github.com/solidping/terraform-provider-solidping/issues/60)) ([292b78e](https://github.com/solidping/terraform-provider-solidping/commit/292b78e4dea092ef1446502b0904cdec39bb723b))
+* **check-template:** manage check templates and shared template data sources ([#72](https://github.com/solidping/terraform-provider-solidping/issues/72)) ([9b51c5f](https://github.com/solidping/terraform-provider-solidping/commit/9b51c5fec62c303aaa5e175349ddd1c23614772e))
+* **integration-identity:** add the solidping_integration_identity resource ([#67](https://github.com/solidping/terraform-provider-solidping/issues/67)) ([d027516](https://github.com/solidping/terraform-provider-solidping/commit/d0275163f967e0e8a453403824f666a80db78e46))
+* **knowledge:** add the solidping_knowledge resource ([#63](https://github.com/solidping/terraform-provider-solidping/issues/63)) ([b19e15a](https://github.com/solidping/terraform-provider-solidping/commit/b19e15a7ad5b358a4ae5dd98da87cbf78c166ea6))
+* **member:** add solidping_member and solidping_invitation resources ([#70](https://github.com/solidping/terraform-provider-solidping/issues/70)) ([f3451a1](https://github.com/solidping/terraform-provider-solidping/commit/f3451a1590caf21e65ccacebef7f2afa7a1b1846))
+* **org-profile:** add the solidping_org_profile resource ([#69](https://github.com/solidping/terraform-provider-solidping/issues/69)) ([124df1f](https://github.com/solidping/terraform-provider-solidping/commit/124df1fa9d55f9cb2cd60e4b19e05d41f6ded3fb))
+* **org-settings:** manage the audit log retention ([#61](https://github.com/solidping/terraform-provider-solidping/issues/61)) ([7b3c7b2](https://github.com/solidping/terraform-provider-solidping/commit/7b3c7b22497855ecf86bf603408561ea3424c988))
+* **private-region:** manage agent enrollment tokens and shared region keys ([#47](https://github.com/solidping/terraform-provider-solidping/issues/47)) ([e261eee](https://github.com/solidping/terraform-provider-solidping/commit/e261eee8b3c54ad8ea7fab61c276d2360100be44))
+* **status-page:** add the solidping_status_page_endpoint_subscriber resource ([#68](https://github.com/solidping/terraform-provider-solidping/issues/68)) ([b973cb6](https://github.com/solidping/terraform-provider-solidping/commit/b973cb6dfe2bed96075a8fc1afaa76dd75b1c7b6))
+* **status-page:** add the solidping_status_page_kiosk_token resource ([#66](https://github.com/solidping/terraform-provider-solidping/issues/66)) ([4b81eb3](https://github.com/solidping/terraform-provider-solidping/commit/4b81eb36321c4e199eb84cca1bcf17b528975c43))
+* **status-page:** hide the recent updates and past incidents sections ([#62](https://github.com/solidping/terraform-provider-solidping/issues/62)) ([32e6cd6](https://github.com/solidping/terraform-provider-solidping/commit/32e6cd63f931df740e6590601563cb19a78cbb23))
+* **system:** add the solidping_system_parameter and solidping_system_regions resources ([#71](https://github.com/solidping/terraform-provider-solidping/issues/71)) ([8f7fb82](https://github.com/solidping/terraform-provider-solidping/commit/8f7fb824184c000da00573e2f7018f3014c78469))
+
 ## [0.3.0](https://github.com/solidping/terraform-provider-solidping/compare/v0.2.0...v0.3.0) (2026-12-21)
 
 
