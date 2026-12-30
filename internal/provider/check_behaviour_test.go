@@ -4,8 +4,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"regexp"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
@@ -192,6 +195,155 @@ resource "solidping_check" "test" {
 				Check:    resource.TestCheckResourceAttr(name, "inverted", "false"),
 			},
 		},
+	})
+}
+
+// TestAccCheckResource_slowRule covers the two exclusive forms of the slow rule: each one set after
+// the other resets it on the server, and the plan has to say so.
+func TestAccCheckResource_slowRule(t *testing.T) {
+	name := "solidping_check.test"
+	config := testAccBehaviourConfig("slow", acctest.RandStringFromCharSet(8, acctest.CharSetAlphaNum))
+	skip := func() (bool, error) { return !serverAtLeast(0, 79), nil }
+
+	rule := func(threshold, auto string) resource.TestCheckFunc {
+		return resource.ComposeAggregateTestCheckFunc(
+			resource.TestCheckResourceAttr(name, "slow_threshold_ms", threshold),
+			resource.TestCheckResourceAttr(name, "slow_auto", auto),
+		)
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckDestroyed(),
+		Steps: []resource.TestStep{
+			{
+				Config:      config("  slow_threshold_ms = 1500\n  slow_auto = true"),
+				ExpectError: regexp.MustCompile("Conflicting slow rules"),
+			},
+			{SkipFunc: skip, Config: config(""), Check: rule("0", "true")},
+			{SkipFunc: skip, Config: config("  slow_threshold_ms = 1500"), Check: rule("1500", "false")},
+			{SkipFunc: skip, Config: config(""), Check: rule("1500", "false")},
+			{SkipFunc: skip, Config: config("  slow_auto = true"), Check: rule("0", "true")},
+			{
+				SkipFunc:                skip,
+				ResourceName:            name,
+				ImportState:             true,
+				ImportStateIdFunc:       importID(name),
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"config_sensitive"},
+			},
+			{SkipFunc: skip, Config: config("  slow_threshold_ms = 0"), Check: rule("0", "true")},
+			{SkipFunc: skip, Config: config("  slow_auto = false"), Check: rule("0", "false")},
+		},
+	})
+}
+
+// TestAccCheckResource_quietIncidents covers the quiet incidents: off by default, set, imported, kept
+// when the configuration drops it, then turned off.
+func TestAccCheckResource_quietIncidents(t *testing.T) {
+	name := "solidping_check.test"
+	config := testAccBehaviourConfig("quiet", acctest.RandStringFromCharSet(8, acctest.CharSetAlphaNum))
+	skip := func() (bool, error) { return !serverAtLeast(0, 80), nil }
+	quiet := func(value string) resource.TestCheckFunc {
+		return resource.TestCheckResourceAttr(name, "quiet_incidents", value)
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		CheckDestroy:             testAccCheckDestroyed(),
+		Steps: []resource.TestStep{
+			{Config: config(""), Check: quiet("false")},
+			{SkipFunc: skip, Config: config("  quiet_incidents = true"), Check: quiet("true")},
+			{
+				SkipFunc:                skip,
+				ResourceName:            name,
+				ImportState:             true,
+				ImportStateIdFunc:       importID(name),
+				ImportStateVerify:       true,
+				ImportStateVerifyIgnore: []string{"config_sensitive"},
+			},
+			{SkipFunc: skip, Config: config(""), Check: quiet("true")},
+			{SkipFunc: skip, Config: config("  quiet_incidents = false"), Check: quiet("false")},
+		},
+	})
+}
+
+// TestPutBehaviour_agentUID covers the payload of agent_uid: an acceptance test would need an
+// enrolled agent. Dropping it sends null, which puts the check back to any agent.
+func TestPutBehaviour_agentUID(t *testing.T) {
+	const agent = "0b0e1c52-4d3a-4f0e-9d57-2f1f6a3c9b11"
+
+	set := &checkBehaviourModel{AgentUID: types.StringValue(agent)}
+	unset := &checkBehaviourModel{}
+
+	tests := map[string]struct {
+		config, state *checkBehaviourModel
+		sent          bool
+		want          any
+	}{
+		"create without":  {config: unset},
+		"create with":     {config: set, sent: true, want: agent},
+		"update to set":   {config: set, state: unset, sent: true, want: agent},
+		"update to unset": {config: unset, state: set, sent: true, want: nil},
+		"never set":       {config: unset, state: unset},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			var diags diag.Diagnostics
+
+			body := client.Payload{}
+			putBehaviour(context.Background(), body, tt.config, tt.state, &diags)
+
+			got, sent := body["agentUid"]
+			if diags.HasError() || sent != tt.sent || got != tt.want {
+				t.Errorf("agentUid = %v (sent %t), want %v (sent %t), diagnostics %v", got, sent, tt.want, tt.sent, diags)
+			}
+		})
+	}
+
+	var (
+		diags diag.Diagnostics
+		model checkBehaviourModel
+	)
+
+	uid := agent
+	model.applyBehaviour(context.Background(), &client.Check{AgentUID: &uid}, &diags)
+
+	if model.AgentUID.ValueString() != agent {
+		t.Errorf("agent_uid = %v, want %s", model.AgentUID, agent)
+	}
+
+	model.applyBehaviour(context.Background(), &client.Check{}, &diags)
+
+	if !model.AgentUID.IsNull() {
+		t.Errorf("agent_uid = %v, want null", model.AgentUID)
+	}
+}
+
+// testAccBehaviourConfig returns a function that renders a TCP check with extra attributes.
+func testAccBehaviourConfig(kind, suffix string) func(extra string) string {
+	return func(extra string) string {
+		return testAccProviderConfig + fmt.Sprintf(`
+resource "solidping_check" "test" {
+  name   = "TF acc %[1]s %[2]s"
+  slug   = "tf-acc-%[1]s-%[2]s"
+  type   = "tcp"
+  period = "00:05:00"
+  config = jsonencode({ host = "acme.com", port = 23 })
+%[3]s
+}
+`, kind, suffix, extra)
+	}
+}
+
+func testAccCheckDestroyed() resource.TestCheckFunc {
+	return checkDestroyed("solidping_check", func(ctx context.Context, api *client.Client, rs *terraform.ResourceState) error {
+		_, err := api.GetCheck(ctx, rs.Primary.ID)
+
+		return err
 	})
 }
 

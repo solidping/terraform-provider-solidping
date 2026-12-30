@@ -96,6 +96,7 @@ variable "monitor_password" {
 
 ### Optional
 
+- `agent_uid` (String) The one agent of a private region the check runs on. It must be an active agent of that region, and the check must have exactly one region. No other agent takes over when it is offline: the check then shows no data. Omitted: any agent of the region. Requires SolidPing 0.80 or later.
 - `channels` (Set of String) UIDs of the channels (`solidping_channel.<name>.id`) this check notifies when it has an incident. Only notify-capable channels are allowed (webhook, email, chat integrations — not event sources like `kubernetes`).
 
 **Managed vs unmanaged:** omit the attribute entirely to leave existing notification routing untouched (it is not managed and never shows as drift) — omitting `channels` never detaches channels. Set it — even to `[]` — to reconcile the routing exactly: the set replaces whatever channels the check currently notifies, so `[]` detaches all of them.
@@ -107,7 +108,7 @@ variable "monitor_password" {
 - `degraded_enabled` (Boolean) Whether degraded detection runs on this check (on by default for new checks). Turning it off resolves the open degraded incident.
 - `degraded_failures` (Number) Degraded detection, failure rule: fires when this many of the last `degraded_failures_window` probes failed. `0` turns the rule off. At most `degraded_failures_window`. Defaults to the server default.
 - `degraded_failures_window` (Number) Window of the failure rule, in probes. Defaults to the server default.
-- `degraded_slow` (Number) Degraded detection, slow rule: fires when this many of the last `degraded_slow_window` successful probes took longer than `slow_threshold_ms`. `0` turns the rule off. Defaults to the server default.
+- `degraded_slow` (Number) Degraded detection, slow rule: fires when this many of the last `degraded_slow_window` successful probes were slow: longer than `slow_threshold_ms`, or than usual with `slow_auto`. `0` turns the rule off. Defaults to the server default.
 - `degraded_slow_window` (Number) Window of the slow rule, in probes. Defaults to the server default.
 - `dependencies` (Attributes Set) Outgoing dependencies: the checks this check depends on. Only OUTGOING edges can be declared here; a check that depends on this one declares the edge in its own `dependencies`. Each element needs `parent_slug` (the parent check's `slug`) and `kind`.
 
@@ -136,12 +137,14 @@ variable "monitor_password" {
 - `name` (String) Display name. Derived from the target by the server when omitted.
 - `period` (String) Interval between two runs, as `HH:MM:SS` (e.g. `00:01:00`). Defaults to the server default (one minute).
 - `placement` (String) `pinned` (the `regions` list never moves) or `auto` (the scheduler picks `region_count` healthy regions). Derived from `regions` when omitted.
+- `quiet_incidents` (Boolean) Whether the check alerts without a listed incident: a failure and a recovery still notify its channels, but its incidents are left out of the default incident list, never escalate, never send a reminder and are never published on a status page. Applies from the next incident. Defaults to `false`. Requires SolidPing 0.80 or later.
 - `region_count` (Number) Automatic placement only: how many regions run the check.
 - `region_pool` (List of String) Automatic placement only: the cloud regions the scheduler may choose from. Setting it implies `placement = "auto"`. Omitted: any cloud region.
 - `region_spread` (String) Offset between the runs of the regions, as `HH:MM:SS`, lower than `period`. Omitted: the period divided by the number of regions.
 - `regions` (List of String) Region slugs the check runs from. Setting it pins the check to these regions. When omitted, the server places the check and this attribute reports the current placement.
 - `reminder_interval_seconds` (Number) Notify the channels again every this many seconds while an incident stays open and unacknowledged: `0` turns reminders off, otherwise 900 to 86400. Omitted: the organization default.
-- `slow_threshold_ms` (Number) Response time above which a successful probe counts as slow, in milliseconds. `0` turns the slow rule off. Defaults to the server default.
+- `slow_auto` (Boolean) The automatic form of the slow rule: a probe counts as slow when it took much longer than the usual response time of its own region over the last 24 hours. `true` resets `slow_threshold_ms` to `0` and conflicts with a value above `0`. Defaults to the server default: on for a new check, off when `slow_threshold_ms` is set. Requires SolidPing 0.79 or later.
+- `slow_threshold_ms` (Number) Response time above which a successful probe counts as slow, in milliseconds. `0` means no fixed threshold: the slow rule is then off unless `slow_auto` is on. Above `0`, it turns `slow_auto` off. Defaults to the server default.
 - `slug` (String) URL-friendly identifier, unique in the organization. Derived by the server when omitted.
 - `template` (String) Create the check from a check template: `<org>/<slug>` of a `solidping_check_template` of this instance (the type, the period and the config of the template are the base of the check; `config` merges over the template's), or an https URL of a template document served by another instance — a URL needs `template_document` and `template_hash` (the answers of the `solidping_shared_check_template` data source of that instance). Changing it replaces the check.
 - `template_document` (String) The template document to create the check from, as a JSON object: the `document` of the `solidping_shared_check_template` data source (a template of another instance), or a pasted one. Needs `template_hash`, which the server verifies against the document it receives. Conflicts with a `template` reference written as `<org>/<slug>`. Changing it replaces the check.
