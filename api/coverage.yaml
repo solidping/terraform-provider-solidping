@@ -59,7 +59,10 @@ covered:
   solidping_system_regions: [getSystemRegions, setSystemRegions]
   solidping_team: [createTeam, getTeam, updateTeam, deleteTeam, addTeamMember, removeTeamMember, setTeamLink,
     removeTeamLink]
-gaps: []
+gaps:
+- note: 'Mail domains of the organization, with the DNS record that proves each one: a solidping_org_domain
+    resource (SolidPing 0.81).'
+  operations: [listOrgDomains, addOrgDomain, getOrgDomain, removeOrgDomain, checkOrgDomain]
 skipped:
 - reason: Same endpoints as the /channels alias, kept for integration clients.
   operations: [listAgentTokens, createAgentToken, revokeAgentToken]
@@ -118,12 +121,28 @@ skipped:
 - reason: 'Moves the checks of a reinstalled agent to another one: a one-off action (`agent_uid` of solidping_check
     is the declarative form).'
   operations: [moveAgentChecks]
+- reason: 'Identity provider of an organization or of the server: its settings only come in use after a person
+    passed a test sign-in in a browser, and the organization endpoints refuse API tokens (PAT_FORBIDDEN, probed
+    on 0.81.0). Set up in the dashboard.'
+  operations: [activateIdentityProvider, activateIdentityProviderOfServer, createIdentityProvider,
+    createIdentityProviderOfServer, deleteIdentityProvider, deleteIdentityProviderOfServer, dropIdentityProviderDraft,
+    dropIdentityProviderDraftOfServer, getIdentityProvider, getIdentityProviderOfServer, getIdentityProviderTest,
+    getIdentityProviderTestOfServer, listIdentityProviderRefusals, listIdentityProviderRefusalsOfServer,
+    resolveIdentityProviderRefusal, saveIdentityProviderDraft, saveIdentityProviderDraftOfServer,
+    startIdentityProviderTest, startIdentityProviderTestOfServer, updateIdentityProvider, updateIdentityProviderOfServer]
+- reason: 'SCIM connection of the identity provider: its tokens are created from the session of an owner, an API
+    token is refused.'
+  operations: [createScimToken, deleteScimConnection, getScimConnection, revokeScimToken]
+- reason: 'Managing the accounts of a mail domain: refused to an API token, and only from a session opened with the
+    identity provider. The list of the accounts concerned is runtime data.'
+  operations: [listOrgDomainAccounts, updateOrgDomain]
 - reason: 'Sign-in, sessions and the account of a person: not configuration.'
   operations: [acceptInvite, beginPasskeyRegistration, beginPasskeyStepUp, cancelAppSignIn, changePassword,
-    confirm2FA, confirmAppSignIn, confirmRegistration, deleteMe, exchangeHandoffCode, exportMe, finishPasskeyStepUp, getAppSignIn,
-    getDeviceConsent, getInvite, listAllTokens, listAuthProviders, login, logout, pollDeviceToken, refreshToken,
-    register, requestPasswordReset, resendConfirmation, resetPassword, respondToDeviceConsent, setup2FA, startDeviceAuthorization,
-    switchOrg, telegramCallback, telegramLogin, updateMe]
+    confirm2FA, confirmAppSignIn, confirmRegistration, confirmSsoLink, deleteMe, exchangeHandoffCode, exportMe,
+    finishPasskeyRegistration, finishPasskeyStepUp, getAppSignIn, getDeviceConsent, getInvite, getSsoLink,
+    listAllTokens, listAuthProviders, login, logout, lookupSsoProvider, pollDeviceToken, refreshToken,
+    register, requestPasswordReset, resendConfirmation, resetPassword, respondToDeviceConsent, setup2FA, ssoCallback,
+    ssoLogin, startDeviceAuthorization, stepUp2FA, switchOrg, telegramCallback, telegramLogin, updateMe]
 - reason: Public read-only views and runtime data, not configuration.
   operations: [getBadge]
 - reason: Read-only catalog of check types and their config schemas.
@@ -238,7 +257,14 @@ fields:
         org-scoped token the provider talks with (probed on 0.73.0: a personal access token
         cannot carry the rename out, the server applies it then answers an error). Renamed
         by a person in the dashboard.'
-  solidping_org_settings: {}
+  solidping_org_settings:
+    skip:
+      requiredSsoProviders: 'The server refuses an API token that turns the requirement on or changes it
+        (SSO_REQUIRED_FOR_ACTOR): it takes the session of a person who signed in with the identity provider.
+        Set in the dashboard.'
+  solidping_team:
+    gaps:
+      role: Organization role of the members of a team managed over SCIM, refused on any other team (SolidPing 0.81).
   solidping_status_page:
     skip:
       checkUids: Seeds the default section at creation; sections are managed with solidping_status_page_section.

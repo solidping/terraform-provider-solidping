@@ -51,8 +51,9 @@ func (r *integrationIdentityResource) Schema(_ context.Context, _ resource.Schem
 		MarkdownDescription: "Maps an organization member to their identity on an integration — their Slack user id " +
 			"on the connected workspace, for instance — so channel alerts can mention them (`<@id>`) instead of paging. " +
 			"The mapping is written by an administrator; a re-run of the auto-match never overwrites it.\n\n" +
-			"Identities are only available on Slack integrations (created by installing the SolidPing Slack app, " +
-			"never by the API) and on Discord integrations in bot mode. The `external_id` may be claimed by at most " +
+			"Identities are only available on Slack integrations and on Discord integrations in bot mode. Both are " +
+			"created by installing the SolidPing app from the dashboard, not by this provider (SolidPing before 0.81 " +
+			"also accepted a Discord one made by hand): look them up with the `solidping_channel` data source. The `external_id` may be claimed by at most " +
 			"one member per integration: a mapping to a workspace user another member already owns answers 409. " +
 			"Removing the resource clears the mapping, it never touches the member itself.",
 		Attributes: map[string]schema.Attribute{
@@ -64,7 +65,7 @@ func (r *integrationIdentityResource) Schema(_ context.Context, _ resource.Schem
 			"integration_uid": schema.StringAttribute{
 				Required: true,
 				MarkdownDescription: "UID of the integration. Identities are only supported on Slack integrations and " +
-					"Discord integrations in bot mode (`settings` carrying both `guild_id` and `channel_id`). " +
+					"Discord integrations in bot mode, created by installing the app. " +
 					"Changing it replaces the resource.",
 				PlanModifiers: []planmodifier.String{stringplanmodifier.RequiresReplace()},
 			},

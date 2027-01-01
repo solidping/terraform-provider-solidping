@@ -4,32 +4,26 @@ page_title: "solidping_integration_identity Resource - solidping"
 subcategory: ""
 description: |-
   Maps an organization member to their identity on an integration — their Slack user id on the connected workspace, for instance — so channel alerts can mention them (<@id>) instead of paging. The mapping is written by an administrator; a re-run of the auto-match never overwrites it.
-  Identities are only available on Slack integrations (created by installing the SolidPing Slack app, never by the API) and on Discord integrations in bot mode. The external_id may be claimed by at most one member per integration: a mapping to a workspace user another member already owns answers 409. Removing the resource clears the mapping, it never touches the member itself.
+  Identities are only available on Slack integrations and on Discord integrations in bot mode. Both are created by installing the SolidPing app from the dashboard, not by this provider (SolidPing before 0.81 also accepted a Discord one made by hand): look them up with the solidping_channel data source. The external_id may be claimed by at most one member per integration: a mapping to a workspace user another member already owns answers 409. Removing the resource clears the mapping, it never touches the member itself.
 ---
 
 # solidping_integration_identity (Resource)
 
 Maps an organization member to their identity on an integration — their Slack user id on the connected workspace, for instance — so channel alerts can mention them (`<@id>`) instead of paging. The mapping is written by an administrator; a re-run of the auto-match never overwrites it.
 
-Identities are only available on Slack integrations (created by installing the SolidPing Slack app, never by the API) and on Discord integrations in bot mode. The `external_id` may be claimed by at most one member per integration: a mapping to a workspace user another member already owns answers 409. Removing the resource clears the mapping, it never touches the member itself.
+Identities are only available on Slack integrations and on Discord integrations in bot mode. Both are created by installing the SolidPing app from the dashboard, not by this provider (SolidPing before 0.81 also accepted a Discord one made by hand): look them up with the `solidping_channel` data source. The `external_id` may be claimed by at most one member per integration: a mapping to a workspace user another member already owns answers 409. Removing the resource clears the mapping, it never touches the member itself.
 
 ## Example Usage
 
 ```terraform
-resource "solidping_channel" "slack_ops" {
-  # Slack integrations themselves are install-only; reference an existing one
-  # (the SolidPing Slack app created it) with its uid or the data source.
-  type = "discord"
-  name = "acme Discord bot"
-
-  settings = jsonencode({
-    guild_id   = "111111111111111111"
-    channel_id = "222222222222222222"
-  })
+# Slack and Discord bot integrations are created by installing the SolidPing
+# app: look them up by name.
+data "solidping_channel" "slack_ops" {
+  name = "#ops-alerts"
 }
 
 resource "solidping_integration_identity" "alice" {
-  integration_uid = solidping_channel.slack_ops.id
+  integration_uid = data.solidping_channel.slack_ops.id
   user_uid        = "0190f3a2-8d2e-7f4c-8b66-3a5a9b2c7d8e"
   external_id     = "U123ABC"
   display_name    = "Alice"
@@ -42,7 +36,7 @@ resource "solidping_integration_identity" "alice" {
 ### Required
 
 - `external_id` (String) Workspace user id to map the member to (a Slack user id, rendered as `<@id>` in mentions). Claimed by at most one member per integration: mapping a workspace user another member already owns fails with 409.
-- `integration_uid` (String) UID of the integration. Identities are only supported on Slack integrations and Discord integrations in bot mode (`settings` carrying both `guild_id` and `channel_id`). Changing it replaces the resource.
+- `integration_uid` (String) UID of the integration. Identities are only supported on Slack integrations and Discord integrations in bot mode, created by installing the app. Changing it replaces the resource.
 - `user_uid` (String) UID of the organization member (the member's user uid, not the membership uid). The member must already exist; this resource does not manage members. Changing it replaces the resource.
 
 ### Optional
