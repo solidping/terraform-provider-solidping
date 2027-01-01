@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/solidping/terraform-provider-solidping/compare/v0.4.0...v0.5.0) (2027-01-01)
+
+
+### Features
+
+* **check:** add agent_uid, quiet_incidents and slow_auto, track SolidPing v0.80.0 ([#80](https://github.com/solidping/terraform-provider-solidping/issues/80)) ([a154833](https://github.com/solidping/terraform-provider-solidping/commit/a154833c7377d908a720bc6b2548001103070894))
+
 ## [0.4.0](https://github.com/solidping/terraform-provider-solidping/compare/v0.3.0...v0.4.0) (2026-12-30)
 
 
