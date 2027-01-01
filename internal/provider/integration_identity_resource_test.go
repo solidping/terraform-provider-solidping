@@ -2,9 +2,14 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/acctest"
@@ -14,16 +19,46 @@ import (
 	"github.com/solidping/terraform-provider-solidping/internal/client"
 )
 
-// TestAccIntegrationIdentityResource covers the mapping of a member to their
-// identity on an integration: create, import, update, destroy. Identities are
-// only supported on Slack integrations (install-only, so unmanageable by
-// Terraform) and Discord integrations in bot mode; the test creates a Discord
-// bot-mode integration, which the API accepts with a `guild_id` and a
-// `channel_id` in its settings.
+// Identities are only supported on Slack integrations and on Discord
+// integrations in bot mode. Since SolidPing 0.81 both come only from installing
+// the app, which a test cannot do: the lifecycle then runs against
+// fakeIdentityServer, and TestAccIntegrationIdentityUnsupportedIntegration
+// keeps the resource checked against the real API.
 func TestAccIntegrationIdentityResource(t *testing.T) {
+	if os.Getenv(resource.EnvTfAcc) == "" {
+		t.Skipf("acceptance test: set %s=1", resource.EnvTfAcc)
+	}
+
+	testAccPreCheck(t)
+
 	userUID := testAccUserUID(t)
 	suffix := acctest.RandStringFromCharSet(8, acctest.CharSetAlphaNum)
-	channel := "solidping_channel.test"
+
+	// Older servers accept a bot-mode Discord integration made by hand.
+	integration := fmt.Sprintf(`
+resource "solidping_channel" "test" {
+  type     = "discord"
+  name     = "TF acc identity %s"
+  settings = jsonencode({ guild_id = "111111111111111111", channel_id = "222222222222222222" })
+}
+
+locals {
+  integration_uid = solidping_channel.test.id
+}
+`, suffix)
+
+	if serverAtLeast(0, 81) {
+		const integrationUID = "0190f3a2-7c1d-7e3b-9a55-2f4f8a1b6c7d"
+
+		t.Setenv(envEndpoint, fakeIdentityServer(t, integrationUID, userUID))
+
+		integration = fmt.Sprintf(`
+locals {
+  integration_uid = %q
+}
+`, integrationUID)
+	}
+
 	identity := "solidping_integration_identity.test"
 
 	config := func(externalID, displayName string) string {
@@ -32,30 +67,23 @@ func TestAccIntegrationIdentityResource(t *testing.T) {
 			display = fmt.Sprintf("\n  display_name = %q", displayName)
 		}
 
-		return testAccProviderConfig + fmt.Sprintf(`
-resource "solidping_channel" "test" {
-  type     = "discord"
-  name     = "TF acc identity %[1]s"
-  settings = jsonencode({ guild_id = "111111111111111111", channel_id = "222222222222222222" })
-}
-
+		return testAccProviderConfig + integration + fmt.Sprintf(`
 resource "solidping_integration_identity" "test" {
-  integration_uid = solidping_channel.test.id
-  user_uid        = "%[2]s"
-  external_id     = "%[3]s"%[4]s
+  integration_uid = local.integration_uid
+  user_uid        = "%[1]s"
+  external_id     = "%[2]s"%[3]s
 }
-`, suffix, userUID, externalID, display)
+`, userUID, externalID, display)
 	}
 
 	resource.Test(t, resource.TestCase{
-		PreCheck:                 func() { testAccPreCheck(t) },
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
 		CheckDestroy:             testAccCheckIntegrationIdentityGone(userUID),
 		Steps: []resource.TestStep{
 			{
 				Config: config("U123ABC", "Alice Acme"),
 				Check: resource.ComposeAggregateTestCheckFunc(
-					resource.TestCheckResourceAttrPair(identity, "integration_uid", channel, "id"),
+					resource.TestCheckResourceAttrSet(identity, "integration_uid"),
 					resource.TestCheckResourceAttr(identity, "user_uid", userUID),
 					resource.TestCheckResourceAttr(identity, "external_id", "U123ABC"),
 					resource.TestCheckResourceAttr(identity, "display_name", "Alice Acme"),
@@ -82,6 +110,92 @@ resource "solidping_integration_identity" "test" {
 			},
 		},
 	})
+}
+
+// TestAccIntegrationIdentityUnsupportedIntegration checks the real server's
+// refusal on a webhook-mode Discord integration reaches the user.
+func TestAccIntegrationIdentityUnsupportedIntegration(t *testing.T) {
+	suffix := acctest.RandStringFromCharSet(8, acctest.CharSetAlphaNum)
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccProviderConfig + fmt.Sprintf(`
+resource "solidping_channel" "test" {
+  type               = "discord"
+  name               = "TF acc identity webhook %[1]s"
+  settings_sensitive = jsonencode({ webhook_url = "https://discord.com/api/webhooks/1/acme" })
+}
+
+resource "solidping_integration_identity" "test" {
+  integration_uid = solidping_channel.test.id
+  user_uid        = "%[2]s"
+  external_id     = "U123ABC"
+}
+`, suffix, testAccUserUID(t)),
+				ExpectError: regexp.MustCompile(`Could not create the integration identity`),
+			},
+		},
+	})
+}
+
+// fakeIdentityServer serves the identities of one bot integration with one
+// member, as api/openapi.yaml describes them, and returns its URL.
+func fakeIdentityServer(t *testing.T, integrationUID, userUID string) string {
+	t.Helper()
+
+	var mu sync.Mutex
+
+	unmapped := client.IntegrationIdentity{UserUID: userUID, Email: "test@test.com", Status: "notFound"}
+	current := unmapped
+	list := "/api/v1/orgs/" + os.Getenv(envOrg) + "/integrations/" + integrationUID + "/identities"
+
+	reply := func(w http.ResponseWriter, body any) {
+		w.Header().Set("Content-Type", "application/json")
+
+		if err := json.NewEncoder(w).Encode(body); err != nil {
+			t.Errorf("fake server: %v", err)
+		}
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+list, func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		reply(w, map[string]any{"data": []client.IntegrationIdentity{current}})
+	})
+	mux.HandleFunc("PUT "+list+"/"+userUID, func(w http.ResponseWriter, req *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		mapped := unmapped
+		if err := json.NewDecoder(req.Body).Decode(&mapped); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+
+			return
+		}
+
+		mapped.Status, mapped.Source = "matched", "manual"
+		current = mapped
+
+		reply(w, current)
+	})
+	mux.HandleFunc("DELETE "+list+"/"+userUID, func(w http.ResponseWriter, _ *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+
+		current = unmapped
+
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	return server.URL
 }
 
 // integrationIdentityImportID builds the `org/integrationUid/userUid` import
